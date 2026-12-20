@@ -24,3 +24,30 @@ export function mapProject(x: number, y: number): { x: number; y: number } {
   const index = expansionSlots.indexOf(key)
   return { x: 350 + (index % 5) * 100, y: 15 + Math.floor(index / 5) * 85 }
 }
+
+export interface MapPoint { x: number; y: number }
+export interface MapBounds { left: number; right: number; top: number; bottom: number }
+
+export function terrainBounds(points: readonly MapPoint[]): MapBounds {
+  return {
+    left: -540,
+    right: Math.max(590, ...points.map(p => p.x + 340)),
+    top: -240,
+    bottom: Math.max(480, ...points.map(p => p.y + 100)),
+  }
+}
+
+export function mapViewport(width: number, height: number): MapBounds {
+  const ratio = Math.max(width / 960, height / 520)
+  const halfWidth = width / (2 * ratio), halfHeight = height / (2 * ratio)
+  return { left: 90 - halfWidth, right: 90 + halfWidth, top: 130 - halfHeight, bottom: 130 + halfHeight }
+}
+
+export function clampMapPan(pan: MapPoint, viewport: MapBounds, bounds: MapBounds, scale: number, offsetY: number): MapPoint {
+  const clamp = (value: number, minimum: number, maximum: number) =>
+    minimum <= maximum ? Math.max(minimum, Math.min(maximum, value)) : (minimum + maximum) / 2
+  return {
+    x: clamp(pan.x, viewport.right - bounds.right * scale, viewport.left - bounds.left * scale),
+    y: clamp(pan.y, viewport.bottom - (bounds.bottom * scale + offsetY), viewport.top - (bounds.top * scale + offsetY)),
+  }
+}

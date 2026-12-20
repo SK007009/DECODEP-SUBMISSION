@@ -2,7 +2,8 @@ import { useRef, useState, type KeyboardEvent, type PointerEvent, type WheelEven
 import { Minus, Plus, RotateCcw } from 'lucide-react'
 import { project, supplierFocus, type CityData, type HourSnapshot, type InfraNode, type NodeSnapshot, type Sector, type Utility } from '../engine'
 import terrain from '../assets/city-terrain.webp'
-import { mapProject } from './cityLayout'
+import { clampMapPan, mapProject, mapViewport, terrainBounds } from './cityLayout'
+import { MountainRange } from './MountainRange'
 
 const colors: Record<Utility, string> = {
   power: '#f5b94c', water: '#37c9ed', telecom: '#b391ff', transport: '#42d6a0',
@@ -74,12 +75,16 @@ function SectorBuilding({ sector }: { sector: Sector }) {
       <path d="M-12-19l8 4m-8 1 8 4m-8 1 8 4M7-15l6-3m-6 7 6-3" stroke="#d2e9f6" strokeWidth="2" />
       <path d="M-3-31h6v4h4v5H3v4h-6v-4h-4v-5h4z" fill="#e65e65" stroke="#903b46" strokeWidth=".8" />
     </>
-    case 'shelter': return <g stroke={p[2]} strokeWidth=".8" strokeLinejoin="round">
-      <path d="M-22 0L-8-27 15-21 24 2 2 9Z" fill={p[1]} />
-      <path d="M-22 0L-8-27 2 9Z" fill={p[0]} />
-      <path d="M-15 2L-8-19 -2 8Z" fill={p[2]} />
-      <path d="M-8-27L15-21M-8-27L-25 4M15-21L27 4M2 9L4 12" stroke={p[0]} fill="none" />
-      <path d="M-25 4v-3M27 4v-3M4 12v-3" stroke={p[2]} strokeWidth="1.8" />
+    case 'shelter': return <g stroke={p[2]} strokeWidth=".9" strokeLinejoin="round">
+      <path d="M-20-14 L0-4 0 10 -20 0Z" fill={p[0]} />
+      <path d="M0-4 L19-14 19 0 0 10Z" fill={p[1]} />
+      <path d="M-24-14 L-8-29 6-34 23-15 1-3Z" fill={p[1]} />
+      <path d="M-24-14 L-8-29 1-3Z" fill={p[0]} />
+      <path d="M-8-29 L6-34 23-15 1-3Z" fill={p[2]} />
+      <path d="M-16-8 L-9-4 -9 1 -16-3Z" fill={p[2]} />
+      <path d="M-7-2 L-2 1 -2 9 -7 6Z" fill={p[2]} />
+      <path d="M6-3 L13-7 13-2 6 2Z" fill={p[0]} />
+      <path d="M12-26 L15-28 18-26 18-20 15-18 12-21Z" fill={p[1]} />
     </g>
   }
 }
@@ -91,7 +96,7 @@ function Building({ node, state, selected, highlighted, dimmed, backupBoosted, f
   const keyDown = (event: KeyboardEvent<SVGGElement>) => {
     if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); onSelect() }
   }
-  return <g transform={`translate(${p.x} ${p.y})`} className={`city-building status-${state.status}`} opacity={dimmed ? .24 : 1}
+  return <g transform={`translate(${p.x} ${p.y})`} className={`city-building status-${state.status}`} data-guide={node.id === 'W1' ? 'inspect' : undefined} opacity={dimmed ? .24 : 1}
     role="button" tabIndex={0} aria-label={`${node.name}, ${state.status}${state.wave ? ', wave ' + state.wave : ''}`}
     aria-pressed={selected} onClick={onSelect} onKeyDown={keyDown}>
     <title>{node.name} · {state.status}</title>
@@ -139,15 +144,27 @@ function MapLabel({ node, state, selected, dimmed, onSelect }: {
   </g>
 }
 
-export function IsoCityCanvas({ city, snapshot, selectedId, onNodeClick, blast, backupBoostIds = [], inspectorOpen = false }: {
+export function IsoCityCanvas({ city, snapshot, selectedId, onNodeClick, blast, backupBoostIds = [], inspectorOpen = false, flashFlood = false }: {
   city: CityData; snapshot: HourSnapshot; selectedId: string; onNodeClick: (id: string) => void
   blast?: { nodeIds: string[]; edgeIds: string[] }
   backupBoostIds?: string[]
   inspectorOpen?: boolean
+  flashFlood?: boolean
 }) {
   const [layer, setLayer] = useState<'all' | Utility>('all')
   const [zoom, setZoom] = useState(1)
   const [pan, setPan] = useState({ x: 0, y: 0 })
+  const svgRef = useRef<SVGSVGElement>(null)
+  const bounds = terrainBounds(city.nodes.map(n => mapProject(n.gridX, n.gridY)))
+  const fit = inspectorOpen ? .76 : 1
+  const offset = inspectorOpen ? 63 : 100
+  const constrain = (position: { x: number; y: number }, level = zoom) => {
+    const rect = svgRef.current?.getBoundingClientRect()
+    const viewport = mapViewport(rect?.width || 960, rect?.height || 520)
+    const scale = level * fit
+    return clampMapPan(position, viewport, bounds, scale, offset - 100 * scale)
+  }
+
   const drag = useRef<{ x: number; y: number; startX: number; startY: number } | null>(null)
   const [dragging, setDragging] = useState(false)
   const startDrag = (e: PointerEvent<SVGSVGElement>) => {
@@ -157,7 +174,7 @@ export function IsoCityCanvas({ city, snapshot, selectedId, onNodeClick, blast, 
     const matrix = e.currentTarget.getScreenCTM()
     if (!matrix) return
     const point = new DOMPoint(e.clientX, e.clientY).matrixTransform(matrix.inverse())
-    drag.current = { x: point.x, y: point.y, startX: pan.x, startY: pan.y }
+    drag.current = { x: point.x, y: point.y, startX: constrain(pan).x, startY: constrain(pan).y }
     e.currentTarget.setPointerCapture(e.pointerId)
     setDragging(true)
   }
@@ -166,17 +183,18 @@ export function IsoCityCanvas({ city, snapshot, selectedId, onNodeClick, blast, 
     const matrix = e.currentTarget.getScreenCTM()
     if (!start || !matrix) return
     const point = new DOMPoint(e.clientX, e.clientY).matrixTransform(matrix.inverse())
-    setPan({ x: Math.max(-700, Math.min(700, start.startX + point.x - start.x)), y: Math.max(-450, Math.min(450, start.startY + point.y - start.y)) })
+    setPan(constrain({ x: start.startX + point.x - start.x, y: start.startY + point.y - start.y }))
   }
   const endDrag = () => { drag.current = null; setDragging(false) }
   const changeZoom = (delta: number) => {
     const next = Math.max(1, Math.min(2.5, zoom + delta))
-    if (delta < 0 && next === 1) setPan({ x: 0, y: 0 })
+    setPan(prev => constrain(delta < 0 && next === 1 ? { x: 0, y: 0 } : prev, next))
     setZoom(next)
   }
   const wheelZoom = (e: WheelEvent<SVGSVGElement>) => changeZoom(e.deltaY > 0 ? -.12 : .12)
 
   const [focusEnabled, setFocusEnabled] = useState(true)
+  const [networksVisible, setNetworksVisible] = useState(true)
   const states = new Map(snapshot.nodes.map(n => [n.nodeId, n]))
   const nodes = new Map(city.nodes.map(n => [n.id, n]))
   const layers: ('all' | Utility)[] = ['all','power','water','telecom','transport']
@@ -193,19 +211,17 @@ export function IsoCityCanvas({ city, snapshot, selectedId, onNodeClick, blast, 
     onNodeClick(id)
   }
   return <section className="panel city-panel" aria-label="Isometric city view">
-    <div className="panel-heading">
-      <div><div className="section-kicker">NETWORK MAP</div><h2>City topology</h2></div>
-      <button className={'focus-toggle ' + (focusEnabled ? 'active' : '')} aria-pressed={focusEnabled}
-        onClick={() => setFocusEnabled(v => !v)}>{focusEnabled ? 'Supplier focus on' : 'Full network'}</button>
-    </div>
-    <div className="map-toolbar">
+    <div className="map-toolbar" aria-label="Map controls">
       <select className="layer-select" aria-label="Utility layer" value={layer} onChange={e => setLayer(e.target.value as 'all' | Utility)}>
         {layers.map(item => <option key={item} value={item}>{item === 'all' ? 'All utilities' : item[0].toUpperCase() + item.slice(1)}</option>)}
       </select>
-
+      <button className={'focus-toggle ' + (focusEnabled ? 'active' : '')} aria-pressed={focusEnabled}
+        onClick={() => setFocusEnabled(v => !v)}>{focusEnabled ? 'Supplier focus on' : 'Full network'}</button>
+      <button className={'focus-toggle ' + (networksVisible ? 'active' : '')} aria-pressed={networksVisible}
+        onClick={() => setNetworksVisible(v => !v)}>{networksVisible ? 'Hide networks' : 'Show networks'}</button>
     </div>
     <div className="map-stage">
-      <svg className={'city-svg' + (dragging ? ' dragging' : '')} viewBox="-390 -130 960 520" preserveAspectRatio="xMidYMid slice" aria-label="Interactive isometric infrastructure map" onPointerDown={startDrag} onPointerMove={moveDrag} onPointerUp={endDrag} onPointerCancel={endDrag} onLostPointerCapture={endDrag} onWheel={wheelZoom} onContextMenu={e => e.preventDefault()}>
+      <svg ref={svgRef} className={'city-svg' + (dragging ? ' dragging' : '')} viewBox="-390 -130 960 520" preserveAspectRatio="xMidYMid slice" aria-label="Interactive isometric infrastructure map" onPointerDown={startDrag} onPointerMove={moveDrag} onPointerUp={endDrag} onPointerCancel={endDrag} onLostPointerCapture={endDrag} onWheel={wheelZoom} onContextMenu={e => e.preventDefault()}>
         <defs>
           <radialGradient id="map-glow"><stop stopColor="#18394a" stopOpacity=".48" /><stop offset="1" stopColor="#0b1725" stopOpacity="0" /></radialGradient>
           <filter id="backup-glow" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="2.5" /></filter>
@@ -216,25 +232,29 @@ export function IsoCityCanvas({ city, snapshot, selectedId, onNodeClick, blast, 
             <path d="M0 7 Q9 4 18 7 T36 7 M8 15 Q17 12 26 15" stroke="#6b9ca5" opacity=".14" strokeWidth=".65" fill="none" />
           </pattern>
         </defs>
-        <g transform={`translate(${pan.x} ${pan.y}) translate(0 ${inspectorOpen ? 63 : 100}) scale(${zoom * (inspectorOpen ? .76 : 1)}) translate(0 -100)`}>
+        <g className="map-world" transform={`translate(${constrain(pan).x} ${constrain(pan).y}) translate(0 ${inspectorOpen ? 63 : 100}) scale(${zoom * (inspectorOpen ? .76 : 1)}) translate(0 -100)`}>
           <rect x="-3000" y="-3000" width="6000" height="6000" fill="url(#land-texture)" />
           <path d="M-3000-3000H-260V-220Q-245-150-289-88T-270 25Q-305 74-283 107T-290 195Q-260 260-250 310T-275 460V3000H-3000Z" fill="#234b58" stroke="#92aaa2" strokeWidth="3" />
           <path d="M-3000-3000H-260V-220Q-245-150-289-88T-270 25Q-305 74-283 107T-290 195Q-260 260-250 310T-275 460V3000H-3000Z" fill="url(#water-ripples)" />
-          {city.edges.filter(e => (layer === 'all' || e.type === layer) && (!focus || focus.edgeIds.includes(e.id))).map(edge => {
+          <MountainRange bounds={bounds} />
+          {flashFlood && <g className="flash-flood-zone" aria-label="Simulated flash flood extent" pointerEvents="none">
+            <path d="M-210 91 Q-138 92 -95 123 T12 117 Q62 162 4 202 T-47 259 Q-105 301 -160 262 T-236 210 Q-260 150 -210 91Z" fill="#3c99bd" opacity=".36" stroke="#79c9e9" strokeWidth="2" strokeDasharray="7 5" />
+            <path d="M-210 91 Q-138 92 -95 123 T12 117 Q62 162 4 202 T-47 259 Q-105 301 -160 262 T-236 210 Q-260 150 -210 91Z" fill="url(#water-ripples)" opacity=".65" />
+          </g>}
+          {networksVisible && city.edges.filter(e => (layer === 'all' || e.type === layer) && (!focus || focus.edgeIds.includes(e.id))).map(edge => {
             const a = nodes.get(edge.source)!, b = nodes.get(edge.target)!
             const from = mapProject(a.gridX,a.gridY), to = mapProject(b.gridX,b.gridY)
             const source = states.get(a.id)!.status, target = states.get(b.id)!.status
             const cut = source === 'failed' || target === 'failed'
             const dim = source !== 'operational' || target !== 'operational'
             const stopped = cut || !!focus?.failed
-            const color = stopped ? '#53616e' : dim ? '#e6a348' : colors[edge.type]
+            const color = stopped ? '#b0bbba' : colors[edge.type]
             const d = `M${from.x} ${from.y} Q${(from.x+to.x)/2} ${(from.y+to.y)/2 - 12} ${to.x} ${to.y}`
             const muted = (blast && !blast.edgeIds.includes(edge.id)) || (focus && !focus.edgeIds.includes(edge.id))
-            return <g key={edge.id} className="utility-edge" data-source={edge.source} fill="none" pointerEvents="none" opacity={muted ? .1 : stopped ? .55 : 1}>
-              <path d={d} stroke={color} strokeWidth="3" opacity=".17" />
-              <path d={d} stroke={color} strokeWidth="1.35" strokeDasharray={cut ? '3 4' : dim ? '5 3' : undefined} opacity={cut ? '.75' : '.85'} />
-              {!stopped && !muted && <circle r="2.8" fill="#fff" stroke={colors[edge.type]} strokeWidth="1.4"
-                style={{ color: colors[edge.type] }} className="supply-dot">
+            return <g key={edge.id} className="utility-edge" data-source={edge.source} data-status={stopped ? 'down' : 'live'} fill="none" pointerEvents="none" opacity={muted ? .1 : stopped ? .28 : 1}>
+              <path d={d} stroke={color} strokeWidth={stopped ? 2 : 3.5} opacity=".23" strokeLinecap="round" />
+              <path d={d} stroke={color} strokeWidth="1.5" opacity={dim && !stopped ? .72 : .88} strokeLinecap="round" />
+              {!stopped && !muted && <circle className="supply-dot" r="1.8" fill="#fff">
                 <animateMotion dur="2.4s" repeatCount="indefinite" path={d} />
               </circle>}
             </g>

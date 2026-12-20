@@ -3,9 +3,9 @@ import { Layers3, ShieldAlert } from 'lucide-react'
 export type WorkspacePage = 'earth' | 'simulator'
 export function AppHeader({ page, onNavigate }: { page: WorkspacePage; onNavigate: (page: WorkspacePage) => void }) {
   return <header className="topbar">
-    <button className="brand" onClick={() => onNavigate('earth')} aria-label="CascadeTwin Earth overview">
+    <button className="brand" onClick={() => onNavigate('earth')} aria-label="GridFall Earth overview">
       <span className="brand-mark"><Layers3 size={21} /></span>
-      <span>Cascade<span className="brand-accent">Twin</span></span>
+      <span>Grid<span className="brand-accent">Fall</span></span>
     </button>
     <nav className="page-nav" aria-label="Main navigation">
       <button className={page === 'earth' ? 'active' : ''} aria-current={page === 'earth' ? 'page' : undefined} onClick={() => onNavigate('earth')}>Earth overview</button>

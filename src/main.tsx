@@ -13,12 +13,13 @@ import { CriticalTable } from './components/AnalysisPanels'
 import { EditorModal } from './components/EditorModal'
 
 import { JudgeGuide } from './components/JudgeGuide'
+import { advanceGuide, type GuideStep } from './guideFlow'
 
 import { type WorkspacePage } from './components/AppHeader'
 
 import { EarthLanding } from './components/EarthLanding'
 
-import { createState, reducer, type Scenario } from './appState'
+import { createState, reducer, scenarioOrigins, type Scenario, type AppAction } from './appState'
 
 import { blastRadius, rankCriticality, simulate, totalResidents, type Status, type CityData } from './engine'
 
@@ -32,7 +33,7 @@ const statuses: Status[] = ['operational', 'backup', 'degraded', 'failed']
 
 const scenarioLabels: Record<Scenario, string> = {
 
-  north: 'North Substation Strike', surge: 'Coastal Surge', reset: 'Reset Grid',
+  north: 'North Substation Strike', surge: 'Coastal Surge', flood: 'Flash Floods', reset: 'Reset Grid',
 
 }
 
@@ -51,6 +52,8 @@ function App() {
   const [editorOpen, setEditorOpen] = useState(false)
 
   const [guideOpen, setGuideOpen] = useState(false)
+  const [guideStep, setGuideStep] = useState<GuideStep>('scenario')
+  const [guideEpoch, setGuideEpoch] = useState(0)
 
   const [view, setView] = useState<View>('city')
 
@@ -107,6 +110,7 @@ function App() {
   const chooseScenario = (scenario: Scenario) => {
 
     dispatch({ type: 'scenario', scenario }); setInspectorOpen(false); setView('city'); setInspectorTab('details')
+    if (guideOpen) setGuideStep(scenario === 'north' ? 'timeline' : 'scenario')
 
   }
 
@@ -116,28 +120,44 @@ function App() {
 
   }
 
-  const runGuideStep = (step: number) => {
-
-    const loadDemo = step === 0 || state.preset !== 'coastal' || state.scenario !== 'north'
-
-    if (loadDemo) {
-
-      dispatch({ type: 'preset', preset: 'coastal' })
-
-      dispatch({ type: 'scenario', scenario: 'north' })
-
-    }
-
+  const completeGuideStep = (step: GuideStep) => {
+    if (guideOpen) setGuideStep(current => advanceGuide(current, step))
+  }
+  const toggleGuide = () => {
+    if (guideOpen) { setGuideOpen(false); return }
+    setGuideStep('scenario')
+    setGuideEpoch(version => version + 1)
+    setGuideOpen(true)
+    setView('city')
+    setInspectorOpen(false)
+    setEditorOpen(false)
+  }
+  useEffect(() => {
+    if (!guideOpen || guideStep !== 'timeline' || state.scenario !== 'north' || state.hour < 4) return
     dispatch({ type: 'hour', hour: 4 })
+    setGuideStep('inspect')
+  }, [guideOpen, guideStep, state.scenario, state.hour])
 
-    dispatch({ type: 'select', id: step === 0 ? 'P1' : 'W1' })
-
-    if (step === 2 && (loadDemo || !state.mitigations.some(m => m.kind === 'backup' && m.nodeId === 'W1')))
-
-      dispatch({ type: 'mitigate', mitigation: { kind: 'backup', nodeId: 'W1' } })
-
-    setInspectorOpen(true); setView('city'); setInspectorTab(step === 1 ? 'causes' : step === 2 ? 'mitigation' : 'details')
-
+  const selectInspectorTab = (tab: InspectorTab) => {
+    setInspectorTab(tab)
+    if (state.selectedId === 'W1') {
+      if (tab === 'causes') completeGuideStep('causes')
+      if (tab === 'mitigation') completeGuideStep('whatif')
+    }
+  }
+  const dispatchInspector = (action: AppAction) => {
+    dispatch(action)
+    if (action.type === 'mitigate' && action.mitigation.kind === 'backup' && action.mitigation.nodeId === 'W1' &&
+        !state.mitigations.some(m => m.kind === 'backup' && m.nodeId === 'W1')) completeGuideStep('backup')
+  }
+  const closeInspector = () => {
+    setInspectorOpen(false)
+    if (guideOpen && ['causes', 'whatif', 'backup'].includes(guideStep)) setGuideStep('inspect')
+  }
+  const recoverGuide = () => {
+    setView('city')
+    setEditorOpen(false)
+    if (['causes', 'whatif', 'backup'].includes(guideStep)) setGuideStep('inspect')
   }
 
   if (page === 'earth') return <div className="app-shell earth-page">
@@ -156,26 +176,27 @@ function App() {
 
       <div className="immersive-map">
 
-        <IsoCityCanvas key={state.preset + state.city.name} city={mapCity} snapshot={snapshot}
+        <IsoCityCanvas key={state.preset + state.city.name + guideEpoch} city={mapCity} snapshot={snapshot}
 
           selectedId={inspectorOpen ? state.selectedId : ''} blast={inspectorOpen ? blast : undefined}
 
           backupBoostIds={state.mitigations.flatMap(m => m.kind === 'backup' ? [m.nodeId] : [])}
 
-          inspectorOpen={inspectorOpen}
+          inspectorOpen={inspectorOpen} flashFlood={state.scenario === 'flood'}
           onNodeClick={id => {
 
             dispatch({ type: 'select', id })
 
             setInspectorOpen(true); setInspectorTab('details')
-
+            if (id === 'W1') completeGuideStep('inspect')
+            else if (guideOpen && ['causes', 'whatif', 'backup'].includes(guideStep)) setGuideStep('inspect')
           }} />
 
       </div>
 
       <div className="immersive-top">
 
-        <button className="glass-panel back-to-earth" onClick={() => navigate('earth')}><ArrowLeft size={16} /> Earth</button>
+        <button className="glass-panel back-to-earth" onClick={() => navigate('earth')} aria-label="GridFall Earth overview"><ArrowLeft size={16} /> GridFall</button>
 
           <section className="panel timeline-panel" aria-label="Simulation time controls">
 
@@ -183,7 +204,7 @@ function App() {
 
               <div className="hour-readout"><span>HOUR</span> {String(state.hour).padStart(2, '0')}<small> / 24</small></div></div>
 
-            <div className="timeline-controls">
+            <div className="timeline-controls" data-guide="timeline">
 
               <button className="play-button" aria-label={state.playing ? 'Pause simulation' : 'Play simulation'} disabled={!state.outages.length && !state.playing} onClick={() => dispatch({ type: 'play' })}>
 
@@ -215,20 +236,21 @@ function App() {
 
           <div role="group" aria-label="Scenario" className="scenario-options">
 
-            {(['north','surge','reset'] as const).map(s => <button key={s}
+            {(['north','surge','flood','reset'] as const).map(s => <button key={s}
 
-              aria-pressed={state.scenario === s} className={state.scenario === s ? 'active' : ''}
+              aria-pressed={state.scenario === s} data-guide={s === 'north' ? 'scenario' : undefined} className={state.scenario === s ? 'active' : ''}
 
-              disabled={(s === 'north' ? ['P1'] : s === 'surge' ? ['P3','W3'] : []).some(id => !state.city.nodes.some(n => n.id === id))}
+              disabled={scenarioOrigins[s].some(id => !state.city.nodes.some(n => n.id === id))}
 
               onClick={() => chooseScenario(s)}>{scenarioLabels[s]}</button>)}
 
             <button aria-pressed={state.scenario === null} className={state.scenario === null ? 'active' : ''}
 
-              onClick={() => { dispatch({ type: 'custom' }); setInspectorOpen(false); setView('city') }}>Custom scenario</button>
+              onClick={() => { dispatch({ type: 'custom' }); setInspectorOpen(false); setView('city'); if (guideOpen) setGuideStep('scenario') }}>Custom scenario</button>
 
           </div>
 
+          {state.scenario === 'flood' && <p className="custom-hint">Floodwater disables the lowland pump and transit hub.</p>}
           {state.scenario === null && <p className="custom-hint">Select any building to inspect, fail or restore it.</p>}
 
         </section>
@@ -262,13 +284,13 @@ function App() {
 
         <nav className="glass-panel simulator-tools" aria-label="Simulator views">
 
-          <button aria-pressed={view === 'impact'} onClick={() => setView(view === 'impact' ? 'city' : 'impact')}><BarChart3 size={15} /> Cascade impact</button>
+          <button data-guide="impact" aria-pressed={view === 'impact'} onClick={() => { setView(view === 'impact' ? 'city' : 'impact'); if (view !== 'impact') completeGuideStep('impact') }}><BarChart3 size={15} /> Cascade impact</button>
 
           <button aria-pressed={view === 'critical'} onClick={() => setView(view === 'critical' ? 'city' : 'critical')}><GitBranch size={15} /> Critical nodes</button>
 
           <button onClick={() => setEditorOpen(true)}><Settings2 size={15} /> Edit network</button>
 
-          <button aria-expanded={guideOpen} onClick={() => setGuideOpen(v => !v)}><Compass size={15} /> Judge guide</button>
+          <button aria-label="Judge guide" aria-pressed={guideOpen} onClick={toggleGuide} disabled={!state.city.nodes.some(n => n.id === 'P1') || !state.city.nodes.some(n => n.id === 'W1')}><Compass size={15} /> Guide {guideOpen ? 'on' : 'off'}</button>
 
         </nav>
 
@@ -277,7 +299,7 @@ function App() {
 
       
 
-      {guideOpen && <div className="immersive-guide glass-panel"><JudgeGuide onStep={runGuideStep} /></div>}
+      {guideOpen && <JudgeGuide step={guideStep} onClose={() => setGuideOpen(false)} onRecover={recoverGuide} />}
 
       {view !== 'city' && <section className="glass-panel immersive-analysis">
 
@@ -292,18 +314,19 @@ function App() {
           highlighted={state.highlightCritical} onSelect={id => {
 
             dispatch({ type: 'critical', id }); setView('city'); setInspectorOpen(true); setInspectorTab('details')
-
+            if (id === 'W1') completeGuideStep('inspect')
+            else if (guideOpen && ['causes', 'whatif', 'backup'].includes(guideStep)) setGuideStep('inspect')
           }} />}
 
       </section>}
 
       {inspectorOpen && view === 'city' && <div className="glass-panel immersive-inspector">
 
-        <button className="overlay-close" aria-label="Close building details" onClick={() => setInspectorOpen(false)}><X size={18} /></button>
+        <button className="overlay-close" aria-label="Close building details" onClick={closeInspector}><X size={18} /></button>
 
         <Inspector city={state.city} snapshot={snapshot} baseline={baseline[state.hour]} selectedId={state.selectedId}
 
-          outages={state.outages} mitigations={state.mitigations} dispatch={dispatch} tab={inspectorTab} onTab={setInspectorTab} />
+          outages={state.outages} mitigations={state.mitigations} dispatch={dispatchInspector} tab={inspectorTab} onTab={selectInspectorTab} />
 
       </div>}
 

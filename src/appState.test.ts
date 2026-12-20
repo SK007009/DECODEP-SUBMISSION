@@ -19,6 +19,15 @@ describe('simulation controls', () => {
     expect(reset.hour).toBe(0)
     expect(initial.outages).toEqual([])
   })
+  it('loads a flash flood that disables the lowland pump and transit hub', () => {
+    const state = reducer(createState(), { type: 'scenario', scenario: 'flood' })
+    expect(state.outages.map(o => o.nodeId)).toEqual(['W2', 'R2'])
+    expect(state).toMatchObject({ scenario: 'flood', hour: 0, playing: false })
+    const hour = simulate(state.city, state.outages, [])[0]
+    expect(hour.nodes.find(n => n.nodeId === 'S3')?.status).toBe('failed')
+    expect(hour.impactedPopulation).toBeGreaterThan(0)
+    expect(reducer(state, { type: 'scenario', scenario: 'reset' }).outages).toEqual([])
+  })
   it('inspects, injects, changes and restores direct outages', () => {
     const selected = reducer(createState(), { type: 'select', id: 'H1' })
     const failed = reducer(selected, { type: 'outage', id: 'H1', status: 'failed' })

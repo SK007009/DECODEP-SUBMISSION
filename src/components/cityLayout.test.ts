@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { mapProject } from './cityLayout'
+import { clampMapPan, mapProject, mapViewport, terrainBounds } from './cityLayout'
 import { coastalCyclone } from '../engine'
 
 describe('city district layout', () => {
@@ -10,6 +10,21 @@ describe('city district layout', () => {
         expect(Math.hypot(points[i].x - points[j].x, points[i].y - points[j].y)).toBeGreaterThan(65)
       }
     }
+  })
+  it('stops panning at the eastern mountain boundary and western coastline', () => {
+    const bounds = terrainBounds(coastalCyclone().nodes.map(n => mapProject(n.gridX, n.gridY)))
+    const viewport = mapViewport(1280, 768)
+    const east = clampMapPan({ x: -10000, y: 0 }, viewport, bounds, 1, 0)
+    expect(east.x + bounds.right).toBeCloseTo(viewport.right)
+    const west = clampMapPan({ x: 10000, y: 0 }, viewport, bounds, 1, 0)
+    expect(west.x + bounds.left).toBeCloseTo(viewport.left)
+    const zoomed = clampMapPan({ x: -10000, y: 0 }, viewport, bounds, 2, -100)
+    expect(zoomed.x + bounds.right * 2).toBeCloseTo(viewport.right)
+  })
+  it('keeps additional facilities inside an expanded mountain boundary', () => {
+    const bounds = terrainBounds([mapProject(6, 5), { x: 750, y: 500 }])
+    expect(bounds.right).toBeGreaterThan(750)
+    expect(bounds.bottom).toBeGreaterThan(500)
   })
   it('places power away from shelters and groups essential services nearby', () => {
     const nodes = coastalCyclone().nodes

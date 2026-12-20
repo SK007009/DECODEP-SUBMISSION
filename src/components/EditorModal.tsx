@@ -118,7 +118,7 @@ function JsonForm({ city, onSave, setError }: FormProps) {
   const download = () => {
     const url = URL.createObjectURL(new Blob([JSON.stringify(city, null, 2)], { type: 'application/json' }))
     const a = document.createElement('a')
-    a.href = url; a.download = 'cascade-twin-city.json'; a.click()
+    a.href = url; a.download = 'gridfall-city.json'; a.click()
     window.setTimeout(() => URL.revokeObjectURL(url), 1000)
   }
   return <div className="editor-form">

@@ -53,7 +53,7 @@ export function Inspector({ city, snapshot, baseline, selectedId, outages, mitig
       <h3>{node.name}</h3><p className="node-meta">{node.sector} <span>·</span> {node.zone} zone</p>
       <div className="inspector-tabs" aria-label="Inspector sections">
         {([['details', 'Details'], ['causes', 'Causes'], ['mitigation', 'What-if']] as const).map(([id, label]) =>
-          <button key={id} className={tab === id ? 'active' : ''} aria-pressed={tab === id} onClick={() => onTab(id)}>{label}</button>)}
+          <button key={id} className={tab === id ? 'active' : ''} data-guide={id === 'causes' ? 'causes' : id === 'mitigation' ? 'whatif' : undefined} aria-pressed={tab === id} onClick={() => onTab(id)}>{label}</button>)}
       </div>
       {tab === 'details' && <>
       <div className="detail-grid">
@@ -76,7 +76,7 @@ export function Inspector({ city, snapshot, baseline, selectedId, outages, mitig
       </div>}
       {tab === 'mitigation' && <div className="what-if">
         <div className="backup-mitigation"><div className="field-label">What-if mitigation</div>
-        <button className={'backup-toggle ' + (boosted ? 'enabled' : '')} aria-pressed={boosted}
+        <button className={'backup-toggle ' + (boosted ? 'enabled' : '')} data-guide="backup" aria-pressed={boosted}
           onClick={() => dispatch({ type: 'mitigate', mitigation: { kind: 'backup', nodeId: node.id } })}>
           <BatteryCharging size={17} /><span>Deploy Backup (+12h)</span><b>{boosted ? 'On' : 'Off'}</b>
         </button>

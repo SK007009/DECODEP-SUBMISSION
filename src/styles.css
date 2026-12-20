@@ -343,7 +343,6 @@ h2 { font-size: 19px; line-height: 1.25; letter-spacing: -.5px; font-weight: 680
 .earth-hero { display: grid; grid-template-columns: minmax(0,.85fr) minmax(0,1.15fr); align-items: center; gap: clamp(12px, 2vw, 36px); min-height: calc(100vh - 80px); }
 .earth-intro { padding: 16px 0; }
 .earth-eyebrow { display: flex; align-items: center; gap: 9px; color: #84cbbd; font-size: 11px; font-weight: 700; letter-spacing: 1.8px; }
-.earth-eyebrow span { width: 8px; height: 8px; background: #73d6c3; border-radius: 50%; box-shadow: 0 0 12px #63cdbb88; }
 .earth-intro h1 { margin-top: 20px; font-size: clamp(42px, 5.2vw, 82px); line-height: 1.04; font-weight: 720; letter-spacing: -.065em; color: #f0f3f4; max-width: 740px; }
 .earth-intro h1 em { font-style: normal; color: #83d8c7; }
 .earth-intro > p { color: #a8b5be; font-size: clamp(15px, 1.35vw, 20px); line-height: 1.55; margin-top: 20px; max-width: 470px; }
@@ -620,3 +619,60 @@ h2 { font-size: 19px; line-height: 1.25; letter-spacing: -.5px; font-weight: 680
 .immersive-simulator .guide-steps button.current { background: #cbe6dc; color: #155e52; border-color: #7ba79e; }
 .immersive-simulator .immersive-disclaimer { background: var(--glass-white); color: #5d4d26; backdrop-filter: blur(12px); border-radius: 7px; padding: 4px 6px; }
 .population-note { color: var(--glass-muted); font-size: 10px; line-height: 1.35; margin-top: 8px; }
+/* One aligned control strip and white directional flow dots. */
+.immersive-map .map-toolbar {
+  top: 112px;
+  left: 16px;
+  right: auto;
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 6px;
+}
+.immersive-map .map-toolbar .layer-select,
+.immersive-map .map-toolbar .focus-toggle {
+  height: 34px;
+  margin: 0;
+  font-size: 11px;
+  line-height: 1.15;
+  padding: 0 10px;
+  display: inline-flex;
+  align-items: center;
+  white-space: nowrap;
+}
+.immersive-map .map-toolbar .layer-select { display: block; }
+.supply-dot { filter: drop-shadow(0 0 2px white) drop-shadow(0 0 3px #eaffffcc); pointer-events: none; }
+
+/* Guided demo: a click-through highlight, an arrow and a compact instruction. */
+.judge-spotlight { position: fixed; inset: 0; z-index: 30; pointer-events: none; }
+.judge-target-ring {
+  position: fixed;
+  border: 2px solid #f7bf53;
+  border-radius: 8px;
+  box-shadow: 0 0 0 3px #f7bf5344, 0 0 14px #f7bf535e;
+  animation: judge-highlight 1.8s ease-in-out infinite;
+}
+@keyframes judge-highlight { 50% { box-shadow: 0 0 0 5px #f7bf5320, 0 0 22px #f7bf5388; } }
+.judge-pointer { position: fixed; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.judge-callout {
+  position: fixed;
+  pointer-events: none;
+  padding: 12px 14px 14px;
+  border: 1px solid #f7bf53;
+  border-radius: 12px;
+  background: #fafffd;
+  color: #26383b;
+  box-shadow: 0 8px 28px #17282e55;
+}
+.judge-callout button { pointer-events: auto; }
+.judge-callout-top { display: flex; align-items: center; gap: 7px; font-size: 10px; font-weight: 750; letter-spacing: .8px; color: #297466; }
+.judge-callout-top span { flex: 1; }
+.judge-callout-top button { display: grid; place-items: center; color: #4c6267; padding: 2px; }
+.judge-callout h3 { font-size: 16px; margin: 8px 0 5px; }
+.judge-callout p { font-size: 12px; line-height: 1.45; color: #4c6267; }
+.judge-finish { margin-top: 10px; padding: 7px 15px; background: #d2e8e2; border: 1px solid #78a39e; border-radius: 7px; font-size: 12px; color: #1a564f; font-weight: 700; }
+@media(max-width:850px) {
+  .immersive-map .map-toolbar { top: 4px; left: 4px; right: 4px; gap: 4px; }
+  .immersive-map .map-toolbar .layer-select, .immersive-map .map-toolbar .focus-toggle { height: 31px; padding: 0 7px; font-size: 10px; }
+}
+@media (prefers-reduced-motion: reduce) { .judge-target-ring { animation: none; } }

@@ -1,7 +1,8 @@
 import { coastalCyclone, metroFlood, type CityData, type Outage, type Mitigation } from './engine'
 
 export type Preset = 'coastal' | 'metro'
-export type Scenario = 'north' | 'surge' | 'reset'
+export type Scenario = 'north' | 'surge' | 'flood' | 'reset'
+export const scenarioOrigins: Record<Scenario, readonly string[]> = { north: ['P1'], surge: ['P3', 'W3'], flood: ['W2', 'R2'], reset: [] }
 export interface AppState {
   preset: Preset; city: CityData; outages: Outage[]; hour: number
   playing: boolean; selectedId: string; scenario: Scenario | null
@@ -28,7 +29,7 @@ export function reducer(state: AppState, action: AppAction): AppState {
   switch (action.type) {
     case 'preset': return createState(action.preset)
     case 'scenario': {
-      const ids = action.scenario === 'north' ? ['P1'] : action.scenario === 'surge' ? ['P3', 'W3'] : []
+      const ids = scenarioOrigins[action.scenario]
       if (ids.some(id => !state.city.nodes.some(n => n.id === id))) return state
       return { ...state, outages: ids.map(nodeId => ({ nodeId, status: 'failed' })),
         hour: 0, playing: false, scenario: action.scenario, selectedId: ids[0] ?? state.city.nodes[0].id,
